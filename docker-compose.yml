@@ -1,0 +1,298 @@
+services:
+  mongodb-user:
+    image: mongo:6.0
+    container_name: mongodb-user
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-user-data:/data/db
+    networks:
+      - learnhub-net
+
+  mysql-event:
+    image: mysql:8.0
+    container_name: mysql-event
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: event_db
+      MYSQL_USER: event_user
+      MYSQL_PASSWORD: event_pass
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql-event-data:/var/lib/mysql
+    networks:
+      - learnhub-net
+
+  mysql-forum:
+    image: mysql:8.0
+    container_name: mysql-forum
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: forum_db
+      MYSQL_USER: forum_user
+      MYSQL_PASSWORD: forum_pass
+    ports:
+      - "3309:3306"
+    volumes:
+      - mysql-forum-data:/var/lib/mysql
+    networks:
+      - learnhub-net
+
+  mysql-marketplace:
+    image: mysql:8.0
+    container_name: mysql-marketplace
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: marketplace_db
+      MYSQL_USER: marketplace_user
+      MYSQL_PASSWORD: marketplace_pass
+    ports:
+      - "3310:3306"
+    volumes:
+      - mysql-marketplace-data:/var/lib/mysql
+    networks:
+      - learnhub-net
+
+  mysql-notification:
+    image: mysql:8.0
+    container_name: mysql-notification
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: notification_db
+      MYSQL_USER: notification_user
+      MYSQL_PASSWORD: notification_pass
+    ports:
+      - "3311:3306"
+    volumes:
+      - mysql-notification-data:/var/lib/mysql
+    networks:
+      - learnhub-net
+
+  eureka-server:
+    build:
+      context: ./eureka
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
+      EUREKA_CLIENT_FETCH_REGISTRY: "false"
+    networks:
+      - learnhub-net
+
+  config-server:
+    build:
+      context: ./ConfigServer
+    container_name: config-server
+    ports:
+      - "8888:8888"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - eureka-server
+    networks:
+      - learnhub-net
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2
+    container_name: keycloak
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin123
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak-data:/opt/keycloak/data
+    networks:
+      - learnhub-net
+
+  user-service:
+    build:
+      context: ./user-service
+    container_name: user-service
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      MONGODB_URI: mongodb://mongodb-user:27017/user-service
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_REALM: my-realm
+      KEYCLOAK_ISSUER: http://localhost:8180/realms/my-realm
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/my-realm/protocol/openid-connect/certs
+      EUREKA_HOST: eureka-server
+      EUREKA_PORT: "8761"
+      SERVICE_HOST: user-service
+      SERVICE_BASE_URL: http://user-service:3000
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8085
+    depends_on:
+      - mongodb-user
+      - eureka-server
+      - keycloak
+    networks:
+      - learnhub-net
+
+  course-service:
+    build:
+      context: ./Course
+    container_name: course-service
+    ports:
+      - "8079:8079"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    depends_on:
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  quiz-service:
+    build:
+      context: ./quiz-service
+    container_name: quiz-service
+    ports:
+      - "8087:8087"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+    depends_on:
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  event-service:
+    build:
+      context: ./EventService/EventService
+    container_name: event-service
+    ports:
+      - "8089:8089"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-event:3306/event_db?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: event_user
+      SPRING_DATASOURCE_PASSWORD: event_pass
+    depends_on:
+      - mysql-event
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  forum-service:
+    build:
+      context: ./forum-service/forum-service
+    container_name: forum-service
+    ports:
+      - "8081:8081"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-forum:3306/forum_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: forum_user
+      SPRING_DATASOURCE_PASSWORD: forum_pass
+    depends_on:
+      - mysql-forum
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  marketplace-service:
+    build:
+      context: ./MarcketPlace
+    container_name: marketplace-service
+    ports:
+      - "8082:8082"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-marketplace:3306/marketplace_db?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: marketplace_user
+      SPRING_DATASOURCE_PASSWORD: marketplace_pass
+    depends_on:
+      - mysql-marketplace
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  notification-service:
+    build:
+      context: ./notification-service
+    container_name: notification-service
+    ports:
+      - "8083:8083"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+      SPRING_CONFIG_IMPORT: optional:configserver:http://config-server:8888
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-notification:3306/notification_db?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: notification_user
+      SPRING_DATASOURCE_PASSWORD: notification_pass
+    depends_on:
+      - mysql-notification
+      - eureka-server
+      - config-server
+    networks:
+      - learnhub-net
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8085:8085"
+    environment:
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka
+    depends_on:
+      - eureka-server
+      - config-server
+      - user-service
+      - course-service
+      - quiz-service
+      - event-service
+      - forum-service
+      - marketplace-service
+      - notification-service
+    networks:
+      - learnhub-net
+
+  front:
+    build:
+      context: ./front
+    container_name: front
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+      - keycloak
+    networks:
+      - learnhub-net
+
+networks:
+  learnhub-net:
+    driver: bridge
+
+volumes:
+  mongodb-user-data:
+  mysql-event-data:
+  mysql-forum-data:
+  mysql-marketplace-data:
+  mysql-notification-data:
